@@ -36,7 +36,7 @@ cargo bench --all-features                 # every target
 | `realfft`       | (none)             | PhastFT R2C/C2R (`r2c_fft_*`, `c2r_fft_*`) vs. the `realfft` crate — forward + inverse, f32 + f64.                                                                                                        |
 | `planner`       | (none)             | Planner construction cost (`PlannerDit{32,64}::new` vs. RustFFT's `FftPlanner::plan_fft_forward`).                                                                                                        |
 | `twiddle_modes` | (none)             | Explicit `Precomputed` vs. `LowMemory` plans: complex and real transforms, both directions and precisions, serial and default threading. |
-| `interleave`    | `complex-nums`     | Internal SIMD interleave / deinterleave kernels.                                                                                                                                                          |
+| `interleave`    | `bench-internals`  | Internal SIMD interleave / deinterleave kernels.                                                                                                                                                          |
 | `bit_reversal`  | `bench-internals`  | Five bit-reversal kernels head-to-head — CO-BRAVO, BRAVO, COBRA, Elaan, Naive ([`BIT_REVERSAL.md`](BIT_REVERSAL.md)).                                                                                     |
 
 ### Why the complex comparison is split across five binaries

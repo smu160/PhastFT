@@ -711,47 +711,65 @@ mod tests {
     #[cfg(feature = "complex-nums")]
     #[test]
     fn bluestein_interleaved_tiers_match_planar() {
-        use utilities::assert_float_closeness;
-
-        for direction in [Direction::Forward, Direction::Inverse] {
-            for &len in &[3usize, 5, 17, 100, 127] {
-                let input: Vec<Complex<f64>> = (1..=len)
-                    .map(|i| Complex::new(i as f64, i as f64 * 0.5))
+        macro_rules! check {
+            ($float:ty, $planner:ty, $planar:ident, $simple:ident, $planned:ident, $with_opts:ident) => {{
+                let input: Vec<_> = (0..17)
+                    .map(|i| Complex::new(i as $float, (i * i + 1) as $float))
                     .collect();
-                let mut expected_re: Vec<_> = input.iter().map(|value| value.re).collect();
-                let mut expected_im: Vec<_> = input.iter().map(|value| value.im).collect();
-                fft_f64_bluestein(&mut expected_re, &mut expected_im, direction);
+                let planner = <$planner>::new(input.len());
+                let m = planner.scratch_len();
+                let opts = Options::guess_options(m);
+                let mut scratch_re = vec![0.0; m];
+                let mut scratch_im = vec![0.0; m];
 
-                let mut simple = input.clone();
-                fft_f64_bluestein_interleaved(&mut simple, direction);
+                for direction in [Direction::Forward, Direction::Inverse] {
+                    let (mut re, mut im): (Vec<_>, Vec<_>) =
+                        input.iter().map(|z| (z.re, z.im)).unzip();
+                    $planar(&mut re, &mut im, direction);
+                    let expected: Vec<_> = re
+                        .into_iter()
+                        .zip(im)
+                        .map(|(r, i)| Complex::new(r, i))
+                        .collect();
 
-                let planner = PlannerBluestein64::new(len);
-                let mut planned = input.clone();
-                fft_f64_bluestein_interleaved_with_planner(&mut planned, direction, &planner);
+                    let mut actual = input.clone();
+                    $simple(&mut actual, direction);
+                    assert_eq!(actual, expected);
 
-                let opts = Options::guess_options(planner.scratch_len());
-                let mut scratch_re = vec![0.0; planner.scratch_len() + 3];
-                let mut scratch_im = vec![0.0; planner.scratch_len() + 3];
-                let mut with_scratch = input;
-                fft_f64_bluestein_interleaved_with_planner_and_opts(
-                    &mut with_scratch,
-                    direction,
-                    &planner,
-                    &opts,
-                    &mut scratch_re,
-                    &mut scratch_im,
-                );
+                    actual.copy_from_slice(&input);
+                    $planned(&mut actual, direction, &planner);
+                    assert_eq!(actual, expected);
 
-                for (k, ((simple, planned), with_scratch)) in
-                    simple.iter().zip(&planned).zip(&with_scratch).enumerate()
-                {
-                    for actual in [simple, planned, with_scratch] {
-                        assert_float_closeness(actual.re, expected_re[k], 1e-9);
-                        assert_float_closeness(actual.im, expected_im[k], 1e-9);
-                    }
+                    actual.copy_from_slice(&input);
+                    $with_opts(
+                        &mut actual,
+                        direction,
+                        &planner,
+                        &opts,
+                        &mut scratch_re,
+                        &mut scratch_im,
+                    );
+                    assert_eq!(actual, expected);
                 }
-            }
+            }};
         }
+
+        check!(
+            f64,
+            PlannerBluestein64,
+            fft_f64_bluestein,
+            fft_f64_bluestein_interleaved,
+            fft_f64_bluestein_interleaved_with_planner,
+            fft_f64_bluestein_interleaved_with_planner_and_opts
+        );
+        check!(
+            f32,
+            PlannerBluestein32,
+            fft_f32_bluestein,
+            fft_f32_bluestein_interleaved,
+            fft_f32_bluestein_interleaved_with_planner,
+            fft_f32_bluestein_interleaved_with_planner_and_opts
+        );
     }
 
     #[test]

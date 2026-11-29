@@ -447,6 +447,7 @@ pub fn fft_f32_bluestein(reals: &mut [f32], imags: &mut [f32], direction: Direct
 
 #[cfg(test)]
 mod tests {
+    use utilities::rustfft::FftNum;
     use utilities::{assert_float_closeness, gen_random_signal_f64};
 
     use super::*;
@@ -460,26 +461,28 @@ mod tests {
         );
     }
 
-    fn rustfft_reference_f64(re: &[f64], im: &[f64], direction: Direction) -> (Vec<f64>, Vec<f64>) {
+    fn rustfft_reference<T: FftNum>(re: &[T], im: &[T], direction: Direction) -> (Vec<T>, Vec<T>) {
         use utilities::rustfft::num_complex::Complex;
         use utilities::rustfft::FftPlanner;
 
         let n = re.len();
-        let mut buf: Vec<Complex<f64>> = re
+        let mut buf: Vec<_> = re
             .iter()
             .zip(im)
             .map(|(&r, &i)| Complex::new(r, i))
             .collect();
         let mut planner = FftPlanner::new();
         let (fft, scale) = match direction {
-            Direction::Forward => (planner.plan_fft_forward(n), 1.0),
-            Direction::Inverse => (planner.plan_fft_inverse(n), 1.0 / n as f64),
+            Direction::Forward => (planner.plan_fft_forward(n), T::one()),
+            Direction::Inverse => (
+                planner.plan_fft_inverse(n),
+                T::one() / T::from_usize(n).unwrap(),
+            ),
         };
         fft.process(&mut buf);
-        (
-            buf.iter().map(|c| c.re * scale).collect(),
-            buf.iter().map(|c| c.im * scale).collect(),
-        )
+        buf.into_iter()
+            .map(|z| (z.re * scale, z.im * scale))
+            .unzip()
     }
 
     // Cover scalar tails and convolution-length transitions as well as prime,
@@ -489,12 +492,64 @@ mod tests {
         129, 257, 1000, 1024,
     ];
 
+    fn check_large_bluestein<T: FftNum + Into<f64>>(
+        n: usize,
+        fft: fn(&mut [T], &mut [T], Direction),
+        tolerance: f64,
+    ) {
+        for direction in [Direction::Forward, Direction::Inverse] {
+            let mut re: Vec<T> = (0..n)
+                .map(|i| T::from_f64(((i * 17 % 257) as f64 - 128.0) / 128.0).unwrap())
+                .collect();
+            let mut im: Vec<T> = (0..n)
+                .map(|i| T::from_f64(((i * 31 % 251) as f64 - 125.0) / 125.0).unwrap())
+                .collect();
+            let (expected_re, expected_im) = rustfft_reference(&re, &im, direction);
+            fft(&mut re, &mut im, direction);
+
+            let mut error_sq = 0.0;
+            let mut reference_sq = 0.0;
+            for k in 0..n {
+                let (er, ei) = (expected_re[k].into(), expected_im[k].into());
+                error_sq += (re[k].into() - er).powi(2) + (im[k].into() - ei).powi(2);
+                reference_sq += er.powi(2) + ei.powi(2);
+            }
+            let relative_error = (error_sq / reference_sq).sqrt();
+            assert!(
+                relative_error < tolerance,
+                "n={n}, {direction:?}: relative L2 error {relative_error}"
+            );
+        }
+    }
+
+    #[test]
+    fn large_vs_rustfft_f64() {
+        check_large_bluestein(8193, fft_f64_bluestein, 1e-12);
+    }
+
+    #[test]
+    fn large_vs_rustfft_f32() {
+        check_large_bluestein(8193, fft_f32_bluestein, 2e-6);
+    }
+
+    #[test]
+    #[ignore = "large convolution"]
+    fn stress_vs_rustfft_f64() {
+        check_large_bluestein(524_289, fft_f64_bluestein, 1e-12);
+    }
+
+    #[test]
+    #[ignore = "large convolution"]
+    fn stress_vs_rustfft_f32() {
+        check_large_bluestein(1_048_577, fft_f32_bluestein, 2e-6);
+    }
+
     #[test]
     fn forward_vs_rustfft_f64() {
         for &n in SIZES {
             let re: Vec<f64> = (1..=n).map(|i| i as f64).collect();
             let im: Vec<f64> = (1..=n).map(|i| (i as f64) * 0.5 - 1.0).collect();
-            let (exp_re, exp_im) = rustfft_reference_f64(&re, &im, Direction::Forward);
+            let (exp_re, exp_im) = rustfft_reference(&re, &im, Direction::Forward);
 
             let mut got_re = re.clone();
             let mut got_im = im.clone();
@@ -512,7 +567,7 @@ mod tests {
         for &n in SIZES {
             let re: Vec<f64> = (1..=n).map(|i| (i as f64) * 0.25).collect();
             let im: Vec<f64> = (1..=n).map(|i| 2.0 - i as f64).collect();
-            let (exp_re, exp_im) = rustfft_reference_f64(&re, &im, Direction::Inverse);
+            let (exp_re, exp_im) = rustfft_reference(&re, &im, Direction::Inverse);
 
             let mut got_re = re.clone();
             let mut got_im = im.clone();
@@ -601,7 +656,7 @@ mod tests {
         let opts = Options::guess_options(planner.scratch_len());
         let mut re: Vec<f64> = (0..len).map(|i| (i as f64).sin()).collect();
         let mut im: Vec<f64> = (0..len).map(|i| (i as f64).cos()).collect();
-        let (expected_re, expected_im) = rustfft_reference_f64(&re, &im, Direction::Forward);
+        let (expected_re, expected_im) = rustfft_reference(&re, &im, Direction::Forward);
 
         let extra = 7;
         let mut scratch_re = vec![f64::NAN; planner.scratch_len() + extra];
@@ -637,28 +692,6 @@ mod tests {
         );
     }
 
-    fn rustfft_reference_f32(re: &[f32], im: &[f32], direction: Direction) -> (Vec<f32>, Vec<f32>) {
-        use utilities::rustfft::num_complex::Complex;
-        use utilities::rustfft::FftPlanner;
-
-        let n = re.len();
-        let mut buf: Vec<Complex<f32>> = re
-            .iter()
-            .zip(im)
-            .map(|(&r, &i)| Complex::new(r, i))
-            .collect();
-        let mut planner = FftPlanner::new();
-        let (fft, scale) = match direction {
-            Direction::Forward => (planner.plan_fft_forward(n), 1.0),
-            Direction::Inverse => (planner.plan_fft_inverse(n), 1.0 / n as f32),
-        };
-        fft.process(&mut buf);
-        (
-            buf.iter().map(|c| c.re * scale).collect(),
-            buf.iter().map(|c| c.im * scale).collect(),
-        )
-    }
-
     const SIZES_F32: &[usize] = &[
         1, 2, 3, 4, 5, 7, 8, 9, 13, 15, 16, 17, 31, 32, 63, 64, 65, 100, 127, 128, 129, 256, 257,
         1000,
@@ -669,7 +702,7 @@ mod tests {
         for &n in SIZES_F32 {
             let re: Vec<f32> = (1..=n).map(|i| (i as f32 * 0.1).sin()).collect();
             let im: Vec<f32> = (1..=n).map(|i| (i as f32 * 0.05).cos()).collect();
-            let (exp_re, exp_im) = rustfft_reference_f32(&re, &im, Direction::Forward);
+            let (exp_re, exp_im) = rustfft_reference(&re, &im, Direction::Forward);
 
             let mut got_re = re.clone();
             let mut got_im = im.clone();
@@ -687,7 +720,7 @@ mod tests {
         for &n in SIZES_F32 {
             let re: Vec<f32> = (1..=n).map(|i| (i as f32) * 0.25).collect();
             let im: Vec<f32> = (1..=n).map(|i| 1.0 - i as f32 * 0.125).collect();
-            let (exp_re, exp_im) = rustfft_reference_f32(&re, &im, Direction::Inverse);
+            let (exp_re, exp_im) = rustfft_reference(&re, &im, Direction::Inverse);
 
             let mut got_re = re.clone();
             let mut got_im = im.clone();
@@ -771,7 +804,7 @@ mod tests {
         for seed in 0..4u64 {
             let re: Vec<f64> = (0..n).map(|i| ((i as u64 + seed) as f64).sin()).collect();
             let im: Vec<f64> = (0..n).map(|i| ((i as u64 + seed) as f64).cos()).collect();
-            let (exp_re, exp_im) = rustfft_reference_f64(&re, &im, Direction::Forward);
+            let (exp_re, exp_im) = rustfft_reference(&re, &im, Direction::Forward);
 
             let mut got_re = re.clone();
             let mut got_im = im.clone();

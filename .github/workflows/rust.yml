@@ -24,6 +24,9 @@ jobs:
       - name: Run cargo clippy
         run: cargo clippy --all-targets --all-features --tests -- -D warnings
 
+      - name: Lint complex-nums without bench-internals
+        run: cargo clippy --all-targets --features=complex-nums -- -D warnings
+
   rustfmt:
     name: Format
     runs-on: ubuntu-latest

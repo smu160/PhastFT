@@ -63,7 +63,7 @@ use phastft::{
     planner::{Direction, PlannerBluestein64},
 };
 
-let n = 1_003; // prime; no caller-side padding needed
+let n = 1_009; // prime; no caller-side padding needed
 let mut reals: Vec<f64> = (1..=n).map(|i| i as f64).collect();
 let mut imags: Vec<f64> = vec![0.0; n];
 

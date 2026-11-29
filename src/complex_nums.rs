@@ -21,7 +21,7 @@ pub fn deinterleave<T: Copy>(input: &[T]) -> (Vec<T>, Vec<T>) {
 
 /// Splits a slice of [`Complex<f64>`] into separate real and imaginary vectors.
 ///
-/// Inverse of [`combine_re_im`].
+/// Inverse of [`interleave_complex`].
 pub fn deinterleave_complex64(signal: &[Complex<f64>]) -> (Vec<f64>, Vec<f64>) {
     let complex_t: &[f64] = cast_slice(signal);
     deinterleave(complex_t)
@@ -29,7 +29,7 @@ pub fn deinterleave_complex64(signal: &[Complex<f64>]) -> (Vec<f64>, Vec<f64>) {
 
 /// Splits a slice of [`Complex<f32>`] into separate real and imaginary vectors.
 ///
-/// Inverse of [`combine_re_im`].
+/// Inverse of [`interleave_complex`].
 pub fn deinterleave_complex32(signal: &[Complex<f32>]) -> (Vec<f32>, Vec<f32>) {
     let complex_t: &[f32] = cast_slice(signal);
     deinterleave(complex_t)
@@ -41,6 +41,7 @@ pub fn deinterleave_complex32(signal: &[Complex<f32>]) -> (Vec<f32>, Vec<f32>) {
 /// # Panics
 ///
 /// Panics if `reals.len() != imags.len()`.
+#[cfg(any(test, feature = "bench-internals"))]
 pub fn combine_re_im<T>(reals: &[T], imags: &[T]) -> Vec<Complex<T>>
 where
     T: Copy,
