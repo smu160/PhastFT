@@ -10,8 +10,6 @@
 
 #![allow(dead_code)]
 
-use std::ptr::slice_from_raw_parts_mut;
-
 use criterion::{BenchmarkId, Criterion};
 use fftw::array::AlignedVec;
 use fftw::plan::{C2CPlan, C2CPlan32, C2CPlan64};
@@ -40,6 +38,7 @@ macro_rules! fftw_sweep {
                     let mut plan =
                         <$plan>::aligned(&[len], $sign, Flag::from_bits_retain(flag_bits)).unwrap();
                     g.bench_function(BenchmarkId::new(id, len), |b| {
+                        let mut output = AlignedVec::new(len);
                         b.iter_batched_ref(
                             || {
                                 let (reals, imags) = split_complex::<$float>(len);
@@ -51,19 +50,9 @@ macro_rules! fftw_sweep {
                                 }
                                 nums
                             },
-                            |nums| {
-                                plan.c2c(
-                                    // SAFETY: identical shape to examples/fftwrb.rs:42-48.
-                                    // DESTROYINPUT permits in-place c2c; the raw slice
-                                    // aliases `nums` for the duration of the call and
-                                    // `len` matches the AlignedVec allocation.
-                                    unsafe {
-                                        &mut *slice_from_raw_parts_mut(nums.as_mut_ptr(), len)
-                                    },
-                                    nums,
-                                )
-                                .unwrap();
-                                std::hint::black_box(nums);
+                            |input| {
+                                plan.c2c(input, &mut output).unwrap();
+                                std::hint::black_box(&mut output);
                             },
                             transform_batch_size(2 * len * size_of::<$float>()),
                         );

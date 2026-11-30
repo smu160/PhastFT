@@ -21,7 +21,7 @@ pub fn deinterleave<T: Copy>(input: &[T]) -> (Vec<T>, Vec<T>) {
 
 /// Splits complex values into separate real and imaginary vectors.
 ///
-/// Inverse of [`combine_re_im`].
+/// Inverse of [`interleave_complex`].
 pub fn deinterleave_complex<T: Copy + Pod>(signal: &[Complex<T>]) -> (Vec<T>, Vec<T>) {
     let complex_t: &[T] = cast_slice(signal);
     deinterleave(complex_t)
@@ -33,6 +33,7 @@ pub fn deinterleave_complex<T: Copy + Pod>(signal: &[Complex<T>]) -> (Vec<T>, Ve
 /// # Panics
 ///
 /// Panics if `reals.len() != imags.len()`.
+#[cfg(any(test, feature = "bench-internals"))]
 pub fn combine_re_im<T>(reals: &[T], imags: &[T]) -> Vec<Complex<T>>
 where
     T: Copy,
@@ -44,6 +45,23 @@ where
         .zip(imags.iter())
         .map(|(z_re, z_im)| Complex::new(*z_re, *z_im))
         .collect()
+}
+
+/// Writes separate real and imaginary components into an interleaved complex slice.
+///
+/// # Panics
+///
+/// Panics unless all three slices have the same length.
+pub fn interleave_complex<T>(reals: &[T], imags: &[T], output: &mut [Complex<T>])
+where
+    T: Copy,
+{
+    assert_eq!(reals.len(), imags.len());
+    assert_eq!(reals.len(), output.len());
+
+    for ((output, &re), &im) in output.iter_mut().zip(reals).zip(imags) {
+        *output = Complex::new(re, im);
+    }
 }
 
 // FANCY IN-PLACE INTERLEAVING/DEINTERLEAVING
@@ -99,6 +117,7 @@ fn left_rotate(val: usize, k: u32) -> usize {
 }
 
 /// Computes a circular right bit-shift of `val` for a `k`-bit integer.
+#[cfg(any(not(feature = "parallel"), test, feature = "bench-internals"))]
 #[inline(always)]
 fn right_rotate(val: usize, k: u32) -> usize {
     if k == 0 {
@@ -129,6 +148,7 @@ fn is_cycle_leader(val: usize, k: u32) -> bool {
 
 /// Performs an in-place interleaving of `[Reals | Imags]` into `[Re, Im, Re, Im...]`.
 /// `data.len()` and `block_size` must both be powers of 2.
+#[cfg(any(not(feature = "parallel"), test, feature = "bench-internals"))]
 pub fn interleave_inplace_sequential<T: Copy + Default + Send>(data: &mut [T], block_size: usize) {
     let len = data.len();
     assert!(len.is_power_of_two(), "Data length must be a power of 2");
@@ -270,6 +290,7 @@ pub fn interleave_inplace_parallel<T: Copy + Default + Send>(data: &mut [T], blo
 }
 
 /// Reverses the in-place interleaving, returning `[Re, Im, ...]` back to `[Reals | Imags]`.
+#[cfg(any(not(feature = "parallel"), test, feature = "bench-internals"))]
 pub fn deinterleave_inplace_sequential<T: Copy + Default + Send>(
     data: &mut [T],
     block_size: usize,
@@ -499,6 +520,11 @@ mod tests {
 
         let recombined_flat: &[f32] = cast_slice(recombined_vec.as_slice());
         assert_eq!(complex_vec, recombined_flat);
+
+        let mut output = vec![Complex::new(0.0, 0.0); reals.len()];
+        interleave_complex(&reals, &imags, &mut output);
+        let output_flat: &[f32] = cast_slice(&output);
+        assert_eq!(complex_vec, output_flat);
     }
 
     // Naive out-of-place implementations to test against
